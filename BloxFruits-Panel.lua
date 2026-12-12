@@ -509,9 +509,13 @@ local function getNetCombatRemotes()
 	return cachedRegAttack, cachedRegHit
 end
 
+local lastToolActivate = 0
+
 local function attackOnce(tool, mob)
-	-- Activate tool only if we still need a hit hash or fastAttack is off
-	if tool and (not State.fastAttack or not State.capturedHitHash) then
+	local now = os.clock()
+	-- Rate-limit tool:Activate() so swings complete and naturally fire RE/RegisterHit to capture the hit hash
+	if tool and (now - lastToolActivate >= 0.35) then
+		lastToolActivate = now
 		pcall(function()
 			tool:Activate()
 		end)
@@ -536,8 +540,7 @@ local function attackOnce(tool, mob)
 				table.insert(hitList, { mob, hitPart })
 			end
 			State.suppressCapture = true
-			State.comboIndex = (State.comboIndex % 4) + 1
-			pcall(regAttack.FireServer, regAttack, 0.5, State.comboIndex)
+			pcall(regAttack.FireServer, regAttack, 0)
 			if State.capturedHitHash then
 				pcall(regHit.FireServer, regHit, hitPart, hitList, nil, State.capturedHitHash)
 			else
@@ -558,7 +561,9 @@ RunService.Heartbeat:Connect(function(dt)
 	local hum = State.currentTarget:FindFirstChildOfClass("Humanoid")
 	if hrp and mHrp and hum and hum.Health > 0 then
 		setSwimmingEnabled(false)
-		local targetPos = mHrp.Position + Vector3.new(0, State.hoverDist, 0)
+		-- Stay within melee swing range until capturedHitHash is acquired, then use full hoverDist
+		local yOffset = State.capturedHitHash and State.hoverDist or math.min(State.hoverDist, 2.5)
+		local targetPos = mHrp.Position + Vector3.new(0, yOffset, 0)
 		local delta = targetPos - hrp.Position
 		local dist = delta.Magnitude
 		local pos
@@ -590,7 +595,10 @@ task.spawn(function()
 			if hum and hum.Health > 0 and hrp and mHrp
 				and (mHrp.Position - hrp.Position).Magnitude <= 45 then
 				attackOnce(equipTool(), mob)
-				task.wait(math.max(State.attackDelay, 0))
+				local waitTime = (State.fastAttack and State.capturedHitHash)
+					and math.max(State.attackDelay, 0.05)
+					or 0.15
+				task.wait(waitTime)
 			else
 				task.wait(0.1)
 			end

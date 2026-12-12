@@ -1,6 +1,12 @@
 -- Nexus Hub v29 - Blox Fruits (Sea 1)
 -- Clean Banana-style tab layout: Farm | Player | Teleport & Fruit | Visuals | Misc
 -- Press icon N or RightShift to toggle panel.
+--
+-- Progress / Changelog:
+--   v25: Removed Discord webhook/telemetry; centralized State/UI; fixed hover/tween/noclip/water bugs
+--   v26: Streamlined into 5 Banana-style tabs (Farm, Player, World & Fruit, Visuals, Misc); fixed hit-hash attack
+--   v27-v28: Fixed N button single-click toggle, PlayerGui parenting fallback, pcall-safe tween, startup toast
+--   v29: Fixed quest->mob spawn flying (EnemySpawns), WalkSpeed/JumpPower Heartbeat bypass, ASCII UI icons
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")

@@ -1159,17 +1159,26 @@ end)
 		return LocalPlayer:WaitForChild("PlayerGui")
 	end
 
+	local gui = Instance.new("ScreenGui")
+	gui.Name = GUI_NAME
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	local parent = getParent()
 	local old = parent:FindFirstChild(GUI_NAME)
 	if old then
 		old:Destroy()
 	end
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = GUI_NAME
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = parent
+	local mounted = pcall(function()
+		gui.Parent = parent
+	end)
+	if not mounted or not gui.Parent then
+		local pg = LocalPlayer:WaitForChild("PlayerGui")
+		local oldPg = pg:FindFirstChild(GUI_NAME)
+		if oldPg then
+			oldPg:Destroy()
+		end
+		gui.Parent = pg
+	end
 	guiRef = gui
 
 	local function corner(obj, r)
@@ -2092,6 +2101,7 @@ end)
 	-- Runtime Loops
 	----------------------------------------------------------------------
 
+	MainFrame.Visible = true
 	selectTab("Farm")
 	setStatus(L("San sang - bat Auto Farm o tab Farm", "Ready - enable Auto Farm in Farm tab"))
 

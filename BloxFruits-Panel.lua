@@ -2041,17 +2041,13 @@ end)
 	end
 
 	local iconDrag, iconStart, iconPosStart, iconMoved = false, nil, nil, false
-	local lastToggleTime = 0
-	local function safeToggle()
-		local now = os.clock()
-		if now - lastToggleTime < 0.35 then
-			return
-		end
-		lastToggleTime = now
-		togglePanel()
-	end
 
-	-- Chi toggle o InputEnded, Activated + InputEnded cung ban lam menu mo roi dong ngay
+	-- Use MouseButton1Click only (never both Activated + InputEnded) to prevent double-toggle or missed Touch InputEnded
+	iconBtn.MouseButton1Click:Connect(function()
+		if not iconMoved then
+			togglePanel()
+		end
+	end)
 
 	iconBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -2080,11 +2076,7 @@ end)
 	UserInputService.InputEnded:Connect(function(input)
 		if iconDrag and (input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch) then
-			local wasMoved = iconMoved
 			iconDrag = false
-			if not wasMoved then
-				safeToggle()
-			end
 			task.delay(0.15, function()
 				iconMoved = false
 			end)

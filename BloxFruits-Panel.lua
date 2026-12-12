@@ -1,4 +1,4 @@
--- Nexus Hub v26 - Blox Fruits (Sea 1)
+-- Nexus Hub v27 - Blox Fruits (Sea 1)
 -- Clean Banana-style tab layout: Farm | Player | Teleport & Fruit | Visuals | Misc
 -- Press icon N or RightShift to toggle panel.
 
@@ -2035,18 +2035,14 @@ end)
 	local lastToggleTime = 0
 	local function safeToggle()
 		local now = os.clock()
-		if now - lastToggleTime < 0.2 then
+		if now - lastToggleTime < 0.35 then
 			return
 		end
 		lastToggleTime = now
 		togglePanel()
 	end
 
-	iconBtn.Activated:Connect(function()
-		if not iconMoved then
-			safeToggle()
-		end
-	end)
+	-- Chi toggle o InputEnded, Activated + InputEnded cung ban lam menu mo roi dong ngay
 
 	iconBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -2133,5 +2129,5 @@ end)
 		end
 	end)
 
-	print("[Nexus Hub v26] Loaded. Click N or press RightShift to toggle.")
+	print("[Nexus Hub v27] Loaded. Click N or press RightShift to toggle.")
 end)()

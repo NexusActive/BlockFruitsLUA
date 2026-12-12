@@ -1,5 +1,5 @@
--- Nexus Hub v25 - Blox Fruits (Sea 1)
--- Clean UI, fixed combat/tween/hover/water/noclip logic, zero webhook/telemetry.
+-- Nexus Hub v26 - Blox Fruits (Sea 1)
+-- Clean Banana-style tab layout: Farm | Player | Teleport & Fruit | Visuals | Misc
 -- Press icon N or RightShift to toggle panel.
 
 local Players = game:GetService("Players")
@@ -14,32 +14,8 @@ local VirtualUser = game:GetService("VirtualUser")
 local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
-local MAX_ROWS = 600
 
-local REMOTE_DESC = {
-	CommF_ = "RemoteFunction chinh: nhan nhiem vu, mua trai, nang chi so",
-	CommE = "RemoteEvent chinh: su kien game",
-	Redeem = "Nhap giftcode",
-	QuestUpdate = "Cap nhat tien do nhiem vu",
-}
-
-local ROOT_NAMES = {
-	"Workspace", "ReplicatedStorage", "ReplicatedFirst", "Players",
-	"StarterGui", "StarterPack", "StarterPlayer", "Lighting",
-	"Teams", "SoundService", "Chat", "TextChatService",
-}
-
-local roots = {}
-for _, name in ipairs(ROOT_NAMES) do
-	local ok, svc = pcall(function()
-		return game:GetService(name)
-	end)
-	if ok and svc then
-		table.insert(roots, svc)
-	end
-end
-
--- Centralized state table (keeps local/upvalue counts well below Luau limits)
+-- Centralized state
 local State = {
 	autoFarm = false,
 	autoQuest = true,
@@ -75,14 +51,10 @@ local State = {
 	capturedHitHash = nil,
 	farmStatus = "Tat",
 	lastQuestTry = 0,
-	comboIndex = 0,
 	currentTarget = nil,
 	isTweening = false,
 	teleportTarget = nil,
 	redeeming = false,
-	collecting = false,
-	lastDumpText = nil,
-	lastDumpTotal = 0,
 	lang = "vi",
 }
 
@@ -91,29 +63,28 @@ local State = {
 ----------------------------------------------------------------------
 
 local EN_MAP = {
-	["Chiến đấu"] = "Combat",
-	["Di chuyển"] = "Movement",
+	["Farm"] = "Farm",
+	["Nhân vật"] = "Player",
+	["Dịch chuyển & Trái"] = "World & Fruit",
 	["Hiển thị"] = "Visuals",
-	["Thế giới / Farm"] = "World / Farm",
 	["Tiện ích"] = "Misc",
-	["Nhân vật"] = "Character",
-	["Quái vật"] = "Enemies",
-	["Người chơi"] = "Players",
-	["Dịch chuyển"] = "Teleport",
 	["Tự farm quái"] = "Auto Farm Enemies",
-	["Tự nhận nhiệm vụ (Sea 1)"] = "Auto Quest (Sea 1 Level)",
+	["Tự nhận nhiệm vụ (Sea 1)"] = "Auto Quest (Sea 1)",
 	["Ưu tiên đánh Boss"] = "Prioritize Bosses",
 	["Đánh nhanh (Net Remote)"] = "Fast Attack (Net Remote)",
 	["Kéo quái lại gần"] = "Bring Nearby Mobs",
 	["Loại vũ khí"] = "Weapon Category",
-	["Độ cao trên đầu địch"] = "Hover Height Above Enemy",
+	["Độ cao trên đầu địch"] = "Hover Height",
 	["Tốc độ bay"] = "Tween Speed",
-	["Tốc độ đánh (ms)"] = "Attack Delay (ms)",
-	["Tự bật Buso Haki (cần mở khóa)"] = "Auto Buso Haki (unlock required)",
-	["Tự bật Ken (cần mở khóa)"] = "Auto Ken (unlock required)",
+	["Độ trễ đánh (ms)"] = "Attack Delay (ms)",
+	["Trạng thái farm"] = "Farm Status",
+	["Cài đặt Farm"] = "Farm Settings",
+	["Haki & Chỉ số"] = "Haki & Stats",
+	["Tự bật Buso Haki"] = "Auto Buso Haki",
+	["Tự bật Ken (Quan sát)"] = "Auto Observation (Ken)",
 	["Tự cộng điểm chỉ số"] = "Auto Allocate Stats",
 	["Chỉ số ưu tiên"] = "Target Stat",
-	["Trạng thái farm"] = "Farm Status",
+	["Di chuyển"] = "Movement",
 	["Tốc độ chạy tùy chỉnh"] = "Custom WalkSpeed",
 	["Tốc độ chạy"] = "WalkSpeed",
 	["Lực nhảy tùy chỉnh"] = "Custom JumpPower",
@@ -122,31 +93,27 @@ local EN_MAP = {
 	["Xuyên tường"] = "Noclip",
 	["Bay (Fly)"] = "Fly",
 	["Tốc độ Fly"] = "Fly Speed",
+	["Rương & Trái ác quỷ"] = "Chests & Fruits",
+	["Tự nhặt rương"] = "Auto Collect Chests",
+	["Tự nhặt trái rơi"] = "Auto Grab Fruits",
+	["Tự cất trái vào kho"] = "Auto Store Fruits",
+	["Mua trái ngẫu nhiên (Gacha)"] = "Buy Random Fruit (Gacha)",
+	["Mở shop trái ác quỷ"] = "Open Devil Fruit Shop",
+	["Dịch chuyển đảo / NPC"] = "Island / NPC Teleport",
+	["Tìm đảo hoặc NPC..."] = "Search island or NPC...",
+	["ESP & Hiệu năng"] = "ESP & Performance",
 	["ESP người chơi"] = "Player ESP",
 	["ESP trái ác quỷ"] = "Fruit ESP",
 	["ESP rương"] = "Chest ESP",
 	["ESP Boss"] = "Boss ESP",
 	["Tăng FPS (giảm đồ họa)"] = "FPS Boost (Low Graphics)",
-	["Tự nhặt rương"] = "Auto Collect Chests",
-	["Tự nhặt trái rơi"] = "Auto Grab Spawned Fruits",
-	["Tự cất trái vào kho"] = "Auto Store Fruits",
-	["Mua trái ngẫu nhiên (Gacha)"] = "Buy Random Fruit (Gacha)",
-	["Mở shop trái ác quỷ"] = "Open Devil Fruit Shop",
-	["Tự động nhập giftcode khi chạy"] = "Auto redeem giftcodes on start",
-	["Nhập toàn bộ giftcode"] = "Redeem All Giftcodes",
-	["Dump dữ liệu"] = "Data Dump",
-	["Xuất toàn bộ ra 1 file (nexus_dump.txt)"] = "Export all to file (nexus_dump.txt)",
-	["Vào lại server này"] = "Rejoin Current Server",
-	["Đổi server (Public)"] = "Server Hop (Public)",
-	["Tìm kiếm..."] = "Search...",
 	["Ngôn ngữ / Language"] = "Language",
-	["Cài đặt chiến đấu"] = "Combat Settings",
-	["Hỗ trợ & Haki"] = "Support & Haki",
-	["Tốc độ & Di chuyển"] = "Speed & Mobility",
-	["ESP & Hiệu năng"] = "ESP & Performance",
-	["Rương & Trái ác quỷ"] = "Chests & Devil Fruits",
 	["Giftcode x2 EXP"] = "Giftcodes (2x EXP)",
+	["Tự nhập giftcode khi chạy"] = "Auto Redeem on Start",
+	["Nhập toàn bộ giftcode"] = "Redeem All Giftcodes",
 	["Server & Hệ thống"] = "Server & System",
+	["Vào lại server này"] = "Rejoin Server",
+	["Đổi server (Public)"] = "Server Hop (Public)",
 }
 
 local function tr(text)
@@ -162,27 +129,26 @@ end
 
 local langRegistry = {}
 
-local function regLang(obj, viText, suffixFn, prop)
+local function regLang(obj, viText, prop)
 	table.insert(langRegistry, {
 		obj = obj,
 		vi = viText,
-		suffixFn = suffixFn,
 		prop = prop or "Text",
 	})
-	obj[prop or "Text"] = tr(viText) .. (suffixFn and suffixFn() or "")
+	obj[prop or "Text"] = tr(viText)
 end
 
 local function setLanguage(newLang)
 	State.lang = newLang
 	for _, item in ipairs(langRegistry) do
 		if item.obj and item.obj.Parent then
-			item.obj[item.prop] = tr(item.vi) .. (item.suffixFn and item.suffixFn() or "")
+			item.obj[item.prop] = tr(item.vi)
 		end
 	end
 end
 
 ----------------------------------------------------------------------
--- Capture hit authentication token from legitimate RE/RegisterHit
+-- Capture hit authentication token from RE/RegisterHit
 ----------------------------------------------------------------------
 
 pcall(function()
@@ -208,7 +174,7 @@ pcall(function()
 end)
 
 ----------------------------------------------------------------------
--- Character helpers & Quest data
+-- Character Helpers & Quest Data
 ----------------------------------------------------------------------
 
 local function myRoot()
@@ -221,17 +187,10 @@ local function myHumanoid()
 	return char and char:FindFirstChildOfClass("Humanoid")
 end
 
-local function dataOf(player)
-	return player:FindFirstChild("Data")
-end
-
 local function dataValue(player, name)
-	local data = dataOf(player)
+	local data = player:FindFirstChild("Data")
 	local v = data and data:FindFirstChild(name)
-	if v then
-		return v.Value
-	end
-	return nil
+	return v and v.Value or nil
 end
 
 local QUEST_TABLE = {
@@ -290,23 +249,16 @@ local function questForLevel(level)
 	return best
 end
 
-local function commF()
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	return remotes and (remotes:FindFirstChild("CommF_") or remotes:FindFirstChild("CommF"))
-end
-
 local function invokeCommF(...)
-	local cf = commF()
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local cf = remotes and (remotes:FindFirstChild("CommF_") or remotes:FindFirstChild("CommF"))
 	if not cf then
 		return nil
 	end
 	State.suppressCapture = true
 	local ok, res = pcall(cf.InvokeServer, cf, ...)
 	State.suppressCapture = false
-	if ok then
-		return res
-	end
-	return nil
+	return ok and res or nil
 end
 
 local function fireCommE(...)
@@ -319,8 +271,7 @@ local function fireCommE(...)
 	end
 end
 
-local questCacheText = nil
-local questCacheTime = 0
+local questCacheText, questCacheTime = nil, 0
 
 local function questTitle()
 	if os.clock() - questCacheTime < 1 then
@@ -412,15 +363,13 @@ local function teleportTo(targetCFrame, force)
 			if not root then
 				break
 			end
-			-- If autoFarm acquired a target and this isn't a forced manual teleport, yield to hover loop
 			if State.autoFarm and State.currentTarget and not force then
 				State.teleportTarget = nil
 				break
 			end
 			root.Anchored = false
 			setSwimmingEnabled(false)
-			local targetPos = State.teleportTarget.Position
-			local delta = targetPos - root.Position
+			local delta = State.teleportTarget.Position - root.Position
 			local dist = delta.Magnitude
 			if dist < 8 then
 				root.CFrame = State.teleportTarget
@@ -429,10 +378,8 @@ local function teleportTo(targetCFrame, force)
 				break
 			end
 			local dt = RunService.Heartbeat:Wait()
-			local speed = math.max(State.tweenSpeed, 50)
-			local step = math.min(dist, speed * dt)
+			local step = math.min(dist, math.max(State.tweenSpeed, 50) * dt)
 			local newPos = root.Position + delta.Unit * step
-			-- Cruise at fixed ceiling above start/destination while far away (never climb infinitely)
 			if dist > 60 and newPos.Y < cruiseY then
 				newPos = Vector3.new(newPos.X, math.min(cruiseY, newPos.Y + step), newPos.Z)
 			end
@@ -513,7 +460,6 @@ local lastToolActivate = 0
 
 local function attackOnce(tool, mob)
 	local now = os.clock()
-	-- Rate-limit tool:Activate() so swings complete and naturally fire RE/RegisterHit to capture the hit hash
 	if tool and (now - lastToolActivate >= 0.35) then
 		lastToolActivate = now
 		pcall(function()
@@ -551,7 +497,6 @@ local function attackOnce(tool, mob)
 	end
 end
 
--- Continuous hover loop: keeps character upright above currentTarget, prevents water/falling
 RunService.Heartbeat:Connect(function(dt)
 	if not State.autoFarm or not State.currentTarget or not State.currentTarget.Parent then
 		return
@@ -561,7 +506,6 @@ RunService.Heartbeat:Connect(function(dt)
 	local hum = State.currentTarget:FindFirstChildOfClass("Humanoid")
 	if hrp and mHrp and hum and hum.Health > 0 then
 		setSwimmingEnabled(false)
-		-- Stay within melee swing range until capturedHitHash is acquired, then use full hoverDist
 		local yOffset = State.capturedHitHash and State.hoverDist or math.min(State.hoverDist, 2.5)
 		local targetPos = mHrp.Position + Vector3.new(0, yOffset, 0)
 		local delta = targetPos - hrp.Position
@@ -573,7 +517,6 @@ RunService.Heartbeat:Connect(function(dt)
 			local step = math.min(dist, math.max(State.tweenSpeed, 50) * dt)
 			pos = hrp.Position + delta.Unit * step
 		end
-		-- Keep character upright by looking horizontally toward enemy XZ
 		local flat = Vector3.new(mHrp.Position.X, pos.Y, mHrp.Position.Z)
 		if (flat - pos).Magnitude > 0.5 then
 			hrp.CFrame = CFrame.lookAt(pos, flat)
@@ -584,7 +527,6 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
--- Fast attack loop
 task.spawn(function()
 	while true do
 		local mob = State.currentTarget
@@ -902,7 +844,7 @@ local function fpsBoost()
 end
 
 ----------------------------------------------------------------------
--- Background loops: Noclip / WalkSpeed / Jump / Fly / ESP / Auto Buffs
+-- Background Loops: Noclip / WalkSpeed / Jump / Fly / ESP / Buffs
 ----------------------------------------------------------------------
 
 RunService.Stepped:Connect(function()
@@ -1180,80 +1122,7 @@ task.spawn(function()
 end)
 
 ----------------------------------------------------------------------
--- Local Data Dump (file export only, no webhook)
-----------------------------------------------------------------------
-
-local pendingCallbacks = {}
-
-local function valueOf(obj)
-	if obj:IsA("IntValue") or obj:IsA("NumberValue")
-		or obj:IsA("StringValue") or obj:IsA("BoolValue") then
-		return tostring(obj.Value)
-	end
-	if obj:IsA("Humanoid") then
-		return string.format("HP %d/%d", math.floor(obj.Health), math.floor(obj.MaxHealth))
-	end
-	return nil
-end
-
-local function collectAll(onDone)
-	if State.collecting then
-		table.insert(pendingCallbacks, onDone)
-		return
-	end
-	State.collecting = true
-	setStatus(L("Dang gom du lieu...", "Collecting game data..."))
-	task.spawn(function()
-		local lines = {
-			"Nexus Dump FULL - Blox Fruits - " .. os.date("%Y-%m-%d %H:%M:%S"),
-			"PlaceId: " .. tostring(game.PlaceId),
-			"",
-		}
-		local total = 0
-		for _, root in ipairs(roots) do
-			table.insert(lines, "game." .. root.Name .. " | " .. root.ClassName)
-			total = total + 1
-			for i, obj in ipairs(root:GetDescendants()) do
-				local v = valueOf(obj)
-				if v then
-					table.insert(lines, "game." .. obj:GetFullName() .. " | " .. obj.ClassName .. " | " .. v)
-				else
-					table.insert(lines, "game." .. obj:GetFullName() .. " | " .. obj.ClassName)
-				end
-				total = total + 1
-				if i % 3000 == 0 then
-					setStatus(L("Dang gom... ", "Collecting... ") .. total)
-					task.wait()
-				end
-			end
-		end
-		table.insert(lines, "")
-		table.insert(lines, "Total: " .. total)
-		State.lastDumpText = table.concat(lines, "\n")
-		State.lastDumpTotal = total
-		State.collecting = false
-		onDone(State.lastDumpText, total)
-		for _, cb in ipairs(pendingCallbacks) do
-			cb(State.lastDumpText, total)
-		end
-		pendingCallbacks = {}
-	end)
-end
-
-local function exportDump()
-	collectAll(function(text, total)
-		local ok = pcall(function()
-			writefile("nexus_dump.txt", text)
-		end)
-		setStatus(ok
-			and string.format(L("Da xuat %d muc (%.0f KB) -> nexus_dump.txt",
-				"Exported %d items (%.0f KB) -> nexus_dump.txt"), total, #text / 1024)
-			or L("Executor khong ho tro writefile", "Executor does not support writefile"))
-	end)
-end
-
-----------------------------------------------------------------------
--- UI System (Modern Obsidian + Cyan Accent Theme)
+-- UI System (Banana-style Clean Functional Tabs)
 ----------------------------------------------------------------------
 
 (function()
@@ -1265,12 +1134,10 @@ end
 		sidebar = Color3.fromRGB(17, 20, 29),
 		content = Color3.fromRGB(17, 20, 29),
 		card = Color3.fromRGB(25, 29, 42),
-		cardHover = Color3.fromRGB(32, 38, 54),
 		stroke = Color3.fromRGB(45, 53, 74),
-		accent = Color3.fromRGB(56, 189, 248),
+		accent = Color3.fromRGB(250, 204, 21),
 		accentDark = Color3.fromRGB(37, 99, 235),
 		success = Color3.fromRGB(34, 197, 94),
-		danger = Color3.fromRGB(239, 68, 68),
 		text = Color3.fromRGB(241, 245, 249),
 		subtext = Color3.fromRGB(148, 163, 184),
 		muted = Color3.fromRGB(71, 85, 105),
@@ -1335,16 +1202,16 @@ end
 	corner(MainFrame, 12)
 	stroke(MainFrame, THEME.stroke, 1.5)
 
-	local Sidebar, ContentHolder, StatusBar, StatusDot, StatusLabel
+	local Sidebar, ContentHolder, StatusBar, StatusLabel
 
 	local function fitPanel()
 		local cam = Workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1000, 650)
-		local w = math.clamp(vp.X * 0.92, 360, 640)
-		local h = math.clamp(vp.Y * 0.88, 320, 460)
+		local w = math.clamp(vp.X * 0.90, 360, 620)
+		local h = math.clamp(vp.Y * 0.86, 320, 440)
 		MainFrame.Size = UDim2.new(0, w, 0, h)
 		MainFrame.Position = UDim2.new(0.5, -w / 2, 0.5, -h / 2)
-		local sideW = math.clamp(w * 0.26, 108, 152)
+		local sideW = math.clamp(w * 0.27, 112, 152)
 		if Sidebar then
 			Sidebar.Size = UDim2.new(0, sideW, 1, -84)
 			Sidebar.Position = UDim2.new(0, 10, 0, 52)
@@ -1359,7 +1226,7 @@ end
 		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitPanel)
 	end
 
-	-- Top Header
+	-- Header
 	local Header = Instance.new("Frame")
 	Header.Size = UDim2.new(1, 0, 0, 44)
 	Header.BackgroundColor3 = THEME.header
@@ -1395,7 +1262,7 @@ end
 	local SubBadge = Instance.new("TextLabel")
 	SubBadge.Size = UDim2.new(0, 104, 0, 20)
 	SubBadge.Position = UDim2.new(0, 134, 0.5, -10)
-	SubBadge.BackgroundColor3 = Color3.fromRGB(28, 36, 56)
+	SubBadge.BackgroundColor3 = Color3.fromRGB(32, 34, 48)
 	SubBadge.Text = "Blox Fruits • S1"
 	SubBadge.TextColor3 = THEME.accent
 	SubBadge.Font = Enum.Font.GothamSemibold
@@ -1451,7 +1318,7 @@ end
 	end)
 
 	local minimized = false
-	local fullHeight = 460
+	local fullHeight = 440
 	MinBtn.MouseButton1Click:Connect(function()
 		minimized = not minimized
 		Sidebar.Visible = not minimized
@@ -1466,7 +1333,6 @@ end
 		MinBtn.Text = minimized and "+" or "—"
 	end)
 
-	-- Dragging
 	local dragging, dragStart, frameStart = false, nil, nil
 	Header.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -1506,7 +1372,7 @@ end
 	stroke(Sidebar, THEME.stroke, 1)
 
 	local SideLayout = Instance.new("UIListLayout")
-	SideLayout.Padding = UDim.new(0, 4)
+	SideLayout.Padding = UDim.new(0, 5)
 	SideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	SideLayout.Parent = Sidebar
@@ -1523,14 +1389,13 @@ end
 	corner(ContentHolder, 10)
 	stroke(ContentHolder, THEME.stroke, 1)
 
-	-- Status Bar
 	StatusBar = Instance.new("Frame")
 	StatusBar.Size = UDim2.new(1, -20, 0, 22)
 	StatusBar.Position = UDim2.new(0, 10, 1, -26)
 	StatusBar.BackgroundTransparency = 1
 	StatusBar.Parent = MainFrame
 
-	StatusDot = Instance.new("Frame")
+	local StatusDot = Instance.new("Frame")
 	StatusDot.Size = UDim2.new(0, 7, 0, 7)
 	StatusDot.Position = UDim2.new(0, 4, 0.5, -3)
 	StatusDot.BackgroundColor3 = THEME.success
@@ -1554,7 +1419,7 @@ end
 	VerLabel.Size = UDim2.new(0, 34, 1, 0)
 	VerLabel.Position = UDim2.new(1, -34, 0, 0)
 	VerLabel.BackgroundTransparency = 1
-	VerLabel.Text = "v25"
+	VerLabel.Text = "v26"
 	VerLabel.TextColor3 = THEME.muted
 	VerLabel.Font = Enum.Font.GothamBold
 	VerLabel.TextSize = 11
@@ -1571,22 +1436,8 @@ end
 	local TabButtons = {}
 	local TabIndicators = {}
 	local currentTabName = nil
-	local dynamicRefresh = {}
+	local onTabSelect = {}
 	local sideOrder = 0
-
-	local function addSideDivider(labelText)
-		sideOrder = sideOrder + 1
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -16, 0, 18)
-		lbl.BackgroundTransparency = 1
-		lbl.Text = labelText
-		lbl.TextColor3 = THEME.muted
-		lbl.Font = Enum.Font.GothamBold
-		lbl.TextSize = 10
-		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.LayoutOrder = sideOrder
-		lbl.Parent = Sidebar
-	end
 
 	local function selectTab(name)
 		currentTabName = name
@@ -1596,38 +1447,24 @@ end
 		for tName, tBtn in pairs(TabButtons) do
 			local active = (tName == name)
 			tween(tBtn, 0.14, {
-				BackgroundColor3 = active and Color3.fromRGB(30, 44, 72) or THEME.sidebar,
+				BackgroundColor3 = active and Color3.fromRGB(32, 36, 52) or THEME.sidebar,
 				TextColor3 = active and THEME.text or THEME.subtext,
 			})
 			if TabIndicators[tName] then
 				TabIndicators[tName].Visible = active
 			end
 		end
-		if dynamicRefresh[name] then
-			dynamicRefresh[name]()
+		if onTabSelect[name] then
+			onTabSelect[name]()
 		end
 	end
 
-	local TAB_DISPLAY = {
-		Combat = "Chiến đấu",
-		Movement = "Di chuyển",
-		Visuals = "Hiển thị",
-		["World / Farm"] = "Thế giới / Farm",
-		Misc = "Tiện ích",
-		["Nhan vat"] = "Nhân vật",
-		["Quai vat"] = "Quái vật",
-		["Nguoi choi"] = "Người chơi",
-		Teleport = "Dịch chuyển",
-		Remotes = "Remotes",
-		Explorer = "Explorer",
-	}
-
-	local function makeTabButton(name)
+	local function createTab(name, displayVi)
 		sideOrder = sideOrder + 1
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -12, 0, 32)
+		btn.Size = UDim2.new(1, -12, 0, 34)
 		btn.BackgroundColor3 = THEME.sidebar
-		btn.Text = "  " .. tr(TAB_DISPLAY[name] or name)
+		btn.Text = "  " .. tr(displayVi)
 		btn.TextColor3 = THEME.subtext
 		btn.Font = Enum.Font.GothamSemibold
 		btn.TextSize = 12
@@ -1648,17 +1485,13 @@ end
 		ind.Parent = btn
 		corner(ind, 2)
 
-		regLang(btn, TAB_DISPLAY[name] or name)
+		regLang(btn, displayVi)
 		TabButtons[name] = btn
 		TabIndicators[name] = ind
 		btn.MouseButton1Click:Connect(function()
 			selectTab(name)
 		end)
-		return btn
-	end
 
-	local function createTab(name)
-		makeTabButton(name)
 		local page = Instance.new("ScrollingFrame")
 		page.Size = UDim2.new(1, -16, 1, -16)
 		page.Position = UDim2.new(0, 8, 0, 8)
@@ -1672,6 +1505,7 @@ end
 		page.Parent = ContentHolder
 		local layout = Instance.new("UIListLayout")
 		layout.Padding = UDim.new(0, 7)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.Parent = page
 		local pad = Instance.new("UIPadding")
 		pad.PaddingRight = UDim.new(0, 6)
@@ -1679,61 +1513,6 @@ end
 		pad.Parent = page
 		Tabs[name] = page
 		return page
-	end
-
-	local function createDynamicTab(name)
-		makeTabButton(name)
-		local page = Instance.new("Frame")
-		page.Size = UDim2.new(1, -16, 1, -16)
-		page.Position = UDim2.new(0, 8, 0, 8)
-		page.BackgroundTransparency = 1
-		page.Visible = false
-		page.Parent = ContentHolder
-
-		local search = Instance.new("TextBox")
-		search.Size = UDim2.new(1, 0, 0, 32)
-		search.BackgroundColor3 = THEME.card
-		search.PlaceholderText = tr("Tìm kiếm...")
-		search.Text = ""
-		search.TextColor3 = THEME.text
-		search.PlaceholderColor3 = THEME.subtext
-		search.Font = Enum.Font.Gotham
-		search.TextSize = 12
-		search.BorderSizePixel = 0
-		search.ClearTextOnFocus = false
-		search.Parent = page
-		corner(search, 8)
-		stroke(search, THEME.stroke, 1)
-		local sp = Instance.new("UIPadding")
-		sp.PaddingLeft = UDim.new(0, 10)
-		sp.PaddingRight = UDim.new(0, 10)
-		sp.Parent = search
-		regLang(search, "Tìm kiếm...", nil, "PlaceholderText")
-
-		local list = Instance.new("ScrollingFrame")
-		list.Size = UDim2.new(1, 0, 1, -40)
-		list.Position = UDim2.new(0, 0, 0, 40)
-		list.BackgroundTransparency = 1
-		list.BorderSizePixel = 0
-		list.ScrollBarThickness = 3
-		list.ScrollBarImageColor3 = THEME.muted
-		list.CanvasSize = UDim2.new(0, 0, 0, 0)
-		list.Parent = page
-		local layout = Instance.new("UIListLayout")
-		layout.Padding = UDim.new(0, 6)
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.Parent = list
-		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-			list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
-		end)
-
-		Tabs[name] = page
-		search:GetPropertyChangedSignal("Text"):Connect(function()
-			if dynamicRefresh[name] then
-				dynamicRefresh[name](true)
-			end
-		end)
-		return search, list
 	end
 
 	-- UI Components
@@ -1947,20 +1726,15 @@ end
 	end
 
 	function UI.header(parentFrame, text)
-		local holder = Instance.new("Frame")
-		holder.Size = UDim2.new(1, 0, 0, 24)
-		holder.BackgroundTransparency = 1
-		holder.Parent = parentFrame
-
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.Size = UDim2.new(1, 0, 0, 22)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = tr(text)
 		lbl.TextColor3 = THEME.accent
 		lbl.Font = Enum.Font.GothamBold
 		lbl.TextSize = 12
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.Parent = holder
+		lbl.Parent = parentFrame
 		regLang(lbl, text)
 		return lbl
 	end
@@ -1992,142 +1766,19 @@ end
 		return lines[1], lines[2], lines[3]
 	end
 
-	-- Dynamic list helpers
-	local function copyText(text)
-		local ok = pcall(function()
-			setclipboard(text)
-		end)
-		setStatus(ok and ("Copied: " .. text) or text)
-	end
-
-	local function clearList(list)
-		for _, child in ipairs(list:GetChildren()) do
-			if child:IsA("Frame") or child:IsA("TextButton") or child:IsA("TextLabel") then
-				child:Destroy()
-			end
-		end
-	end
-
-	local function matchSearch(search, text)
-		local q = string.lower(search.Text)
-		if q == "" then
-			return true
-		end
-		return string.find(string.lower(text), q, 1, true) ~= nil
-	end
-
-	local function makeSectionHeader(list, order, text)
-		local h = Instance.new("TextLabel")
-		h.Size = UDim2.new(1, 0, 0, 24)
-		h.BackgroundTransparency = 1
-		h.Text = text
-		h.TextColor3 = THEME.accent
-		h.Font = Enum.Font.GothamBold
-		h.TextSize = 13
-		h.TextXAlignment = Enum.TextXAlignment.Left
-		h.LayoutOrder = order
-		h.Parent = list
-	end
-
-	local function makeRow(list, order, line1, line2, hpRatio, path, onClick)
-		local row = Instance.new("TextButton")
-		row.Size = UDim2.new(1, 0, 0, hpRatio and 58 or 50)
-		row.BackgroundColor3 = THEME.card
-		row.Text = ""
-		row.BorderSizePixel = 0
-		row.LayoutOrder = order
-		row.AutoButtonColor = false
-		row.Parent = list
-		corner(row, 8)
-		stroke(row, THEME.stroke, 1)
-
-		local textW = onClick and -76 or -18
-		local t1 = Instance.new("TextLabel")
-		t1.Size = UDim2.new(1, textW, 0, 20)
-		t1.Position = UDim2.new(0, 10, 0, 5)
-		t1.BackgroundTransparency = 1
-		t1.Text = line1
-		t1.TextColor3 = THEME.text
-		t1.Font = Enum.Font.GothamBold
-		t1.TextSize = 12
-		t1.TextXAlignment = Enum.TextXAlignment.Left
-		t1.TextTruncate = Enum.TextTruncate.AtEnd
-		t1.Parent = row
-
-		local t2 = Instance.new("TextLabel")
-		t2.Size = UDim2.new(1, textW, 0, 18)
-		t2.Position = UDim2.new(0, 10, 0, 25)
-		t2.BackgroundTransparency = 1
-		t2.Text = line2
-		t2.TextColor3 = THEME.subtext
-		t2.Font = Enum.Font.Gotham
-		t2.TextSize = 11
-		t2.TextXAlignment = Enum.TextXAlignment.Left
-		t2.TextTruncate = Enum.TextTruncate.AtEnd
-		t2.Parent = row
-
-		if hpRatio then
-			local barBg = Instance.new("Frame")
-			barBg.Size = UDim2.new(1, textW, 0, 5)
-			barBg.Position = UDim2.new(0, 10, 1, -10)
-			barBg.BackgroundColor3 = Color3.fromRGB(40, 46, 64)
-			barBg.BorderSizePixel = 0
-			barBg.Parent = row
-			corner(barBg, 3)
-			local ratio = math.clamp(hpRatio, 0, 1)
-			local fill = Instance.new("Frame")
-			fill.Size = UDim2.new(ratio, 0, 1, 0)
-			fill.BackgroundColor3 = THEME.danger:Lerp(THEME.success, ratio)
-			fill.BorderSizePixel = 0
-			fill.Parent = barBg
-			corner(fill, 3)
-		end
-
-		if onClick then
-			local copyBtn = Instance.new("TextButton")
-			copyBtn.Size = UDim2.new(0, 54, 0, 24)
-			copyBtn.Position = UDim2.new(1, -62, 0.5, -12)
-			copyBtn.BackgroundColor3 = THEME.bg
-			copyBtn.Text = "Copy"
-			copyBtn.TextColor3 = THEME.accent
-			copyBtn.Font = Enum.Font.GothamBold
-			copyBtn.TextSize = 11
-			copyBtn.BorderSizePixel = 0
-			copyBtn.Parent = row
-			corner(copyBtn, 6)
-			copyBtn.MouseButton1Click:Connect(function()
-				copyText(path)
-			end)
-			row.MouseButton1Click:Connect(onClick)
-		else
-			row.MouseButton1Click:Connect(function()
-				copyText(path)
-			end)
-		end
-	end
-
 	----------------------------------------------------------------------
-	-- Build Tabs
+	-- Build 5 Clean Functional Tabs (Banana-style)
 	----------------------------------------------------------------------
 
-	addSideDivider("MAIN")
-	local CombatTab = createTab("Combat")
-	local MovementTab = createTab("Movement")
-	local VisualTab = createTab("Visuals")
-	local FarmTab = createTab("World / Farm")
-	local MiscTab = createTab("Misc")
+	local FarmTab = createTab("Farm", "Farm")
+	local PlayerTab = createTab("Player", "Nhân vật")
+	local WorldTab = createTab("World", "Dịch chuyển & Trái")
+	local VisualTab = createTab("Visuals", "Hiển thị")
+	local MiscTab = createTab("Misc", "Tiện ích")
 
-	addSideDivider("INSPECTOR")
-	local _, charList = createDynamicTab("Nhan vat")
-	local enemySearch, enemyList = createDynamicTab("Quai vat")
-	local playerSearch, playerList = createDynamicTab("Nguoi choi")
-	local teleSearch, teleList = createDynamicTab("Teleport")
-	local remoteSearch, remoteList = createDynamicTab("Remotes")
-	local explorerSearch, explorerList = createDynamicTab("Explorer")
-
-	-- Combat Tab
-	UI.header(CombatTab, "Cài đặt chiến đấu")
-	UI.toggle(CombatTab, "Tự farm quái", false, function(v)
+	-- 1. Farm Tab
+	UI.header(FarmTab, "Cài đặt Farm")
+	UI.toggle(FarmTab, "Tự farm quái", false, function(v)
 		State.autoFarm = v
 		if not v then
 			State.currentTarget = nil
@@ -2142,31 +1793,31 @@ end
 			State.farmStatus = L("Tat", "Off")
 		end
 	end)
-	UI.toggle(CombatTab, "Tự nhận nhiệm vụ (Sea 1)", true, function(v) State.autoQuest = v end)
-	UI.toggle(CombatTab, "Ưu tiên đánh Boss", false, function(v) State.farmBosses = v end)
-	UI.toggle(CombatTab, "Đánh nhanh (Net Remote)", true, function(v) State.fastAttack = v end)
-	UI.toggle(CombatTab, "Kéo quái lại gần", false, function(v) State.bringMobs = v end)
-	UI.cycle(CombatTab, "Loại vũ khí", { "Melee", "Sword", "Blox Fruit", "Gun" }, 1, function(v)
+	UI.toggle(FarmTab, "Tự nhận nhiệm vụ (Sea 1)", true, function(v) State.autoQuest = v end)
+	UI.toggle(FarmTab, "Ưu tiên đánh Boss", false, function(v) State.farmBosses = v end)
+	UI.toggle(FarmTab, "Đánh nhanh (Net Remote)", true, function(v) State.fastAttack = v end)
+	UI.toggle(FarmTab, "Kéo quái lại gần", false, function(v) State.bringMobs = v end)
+	UI.cycle(FarmTab, "Loại vũ khí", { "Melee", "Sword", "Blox Fruit", "Gun" }, 1, function(v)
 		State.weaponCategory = v
 	end)
-	UI.slider(CombatTab, "Độ cao trên đầu địch", 3, 25, 5, function(v) State.hoverDist = v end)
-	UI.slider(CombatTab, "Tốc độ đánh (ms)", 0, 200, 0, function(v) State.attackDelay = v / 1000 end)
-	UI.slider(CombatTab, "Tốc độ bay", 100, 500, 220, function(v) State.tweenSpeed = v end)
+	UI.slider(FarmTab, "Độ cao trên đầu địch", 3, 25, 5, function(v) State.hoverDist = v end)
+	UI.slider(FarmTab, "Độ trễ đánh (ms)", 0, 200, 0, function(v) State.attackDelay = v / 1000 end)
+	UI.slider(FarmTab, "Tốc độ bay", 100, 500, 220, function(v) State.tweenSpeed = v end)
 
-	UI.header(CombatTab, "Hỗ trợ & Haki")
-	UI.toggle(CombatTab, "Tự bật Buso Haki (cần mở khóa)", false, function(v) State.autoHaki = v end)
-	UI.toggle(CombatTab, "Tự bật Ken (cần mở khóa)", false, function(v) State.autoKen = v end)
-	UI.toggle(CombatTab, "Tự cộng điểm chỉ số", false, function(v) State.autoStats = v end)
-	UI.cycle(CombatTab, "Chỉ số ưu tiên", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 1, function(v)
+	UI.header(FarmTab, "Trạng thái farm")
+	local farmInfo1, farmInfo2, farmInfo3 = UI.infoCard(FarmTab)
+
+	-- 2. Player Tab
+	UI.header(PlayerTab, "Haki & Chỉ số")
+	UI.toggle(PlayerTab, "Tự bật Buso Haki", false, function(v) State.autoHaki = v end)
+	UI.toggle(PlayerTab, "Tự bật Ken (Quan sát)", false, function(v) State.autoKen = v end)
+	UI.toggle(PlayerTab, "Tự cộng điểm chỉ số", false, function(v) State.autoStats = v end)
+	UI.cycle(PlayerTab, "Chỉ số ưu tiên", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 1, function(v)
 		State.selectedStat = v
 	end)
 
-	UI.header(CombatTab, "Trạng thái farm")
-	local farmInfo1, farmInfo2, farmInfo3 = UI.infoCard(CombatTab)
-
-	-- Movement Tab
-	UI.header(MovementTab, "Tốc độ & Di chuyển")
-	UI.toggle(MovementTab, "Tốc độ chạy tùy chỉnh", false, function(v)
+	UI.header(PlayerTab, "Di chuyển")
+	UI.toggle(PlayerTab, "Tốc độ chạy tùy chỉnh", false, function(v)
 		State.walkSpeedOn = v
 		if not v then
 			local hum = myHumanoid()
@@ -2175,8 +1826,8 @@ end
 			end
 		end
 	end)
-	UI.slider(MovementTab, "Tốc độ chạy", 16, 200, 32, function(v) State.walkSpeedVal = v end)
-	UI.toggle(MovementTab, "Lực nhảy tùy chỉnh", false, function(v)
+	UI.slider(PlayerTab, "Tốc độ chạy", 16, 200, 32, function(v) State.walkSpeedVal = v end)
+	UI.toggle(PlayerTab, "Lực nhảy tùy chỉnh", false, function(v)
 		State.jumpPowerOn = v
 		if not v then
 			local hum = myHumanoid()
@@ -2185,18 +1836,145 @@ end
 			end
 		end
 	end)
-	UI.slider(MovementTab, "Lực nhảy", 50, 250, 75, function(v) State.jumpPowerVal = v end)
-	UI.toggle(MovementTab, "Nhảy vô hạn", false, function(v) State.infJump = v end)
-	UI.toggle(MovementTab, "Xuyên tường", false, function(v)
+	UI.slider(PlayerTab, "Lực nhảy", 50, 250, 75, function(v) State.jumpPowerVal = v end)
+	UI.toggle(PlayerTab, "Nhảy vô hạn", false, function(v) State.infJump = v end)
+	UI.toggle(PlayerTab, "Xuyên tường", false, function(v)
 		State.noclip = v
 		if not v and not State.autoFarm then
 			restoreCollision()
 		end
 	end)
-	UI.toggle(MovementTab, "Bay (Fly)", false, function(v) State.flyOn = v end)
-	UI.slider(MovementTab, "Tốc độ Fly", 30, 250, 80, function(v) State.flySpeed = v end)
+	UI.toggle(PlayerTab, "Bay (Fly)", false, function(v) State.flyOn = v end)
+	UI.slider(PlayerTab, "Tốc độ Fly", 30, 250, 80, function(v) State.flySpeed = v end)
 
-	-- Visuals Tab
+	-- 3. World & Fruit Tab (Fruits + Clean Island/NPC Teleport)
+	UI.header(WorldTab, "Rương & Trái ác quỷ")
+	UI.toggle(WorldTab, "Tự nhặt rương", false, function(v) State.autoChests = v end)
+	UI.toggle(WorldTab, "Tự nhặt trái rơi", false, function(v) State.autoGrabFruit = v end)
+	UI.toggle(WorldTab, "Tự cất trái vào kho", false, function(v) State.autoStoreFruit = v end)
+	UI.button(WorldTab, "Mua trái ngẫu nhiên (Gacha)", function()
+		invokeCommF("Cousin", "Buy")
+		setStatus(L("Da gui lenh mua trai ngau nhien", "Requested Random Fruit"))
+	end)
+	UI.button(WorldTab, "Mở shop trái ác quỷ", function()
+		invokeCommF("GetFruits")
+		setStatus(L("Da gui lenh mo shop trai", "Requested Fruit Shop"))
+	end)
+
+	UI.header(WorldTab, "Dịch chuyển đảo / NPC")
+	local teleSearch = Instance.new("TextBox")
+	teleSearch.Size = UDim2.new(1, 0, 0, 32)
+	teleSearch.BackgroundColor3 = THEME.card
+	teleSearch.PlaceholderText = tr("Tìm đảo hoặc NPC...")
+	teleSearch.Text = ""
+	teleSearch.TextColor3 = THEME.text
+	teleSearch.PlaceholderColor3 = THEME.subtext
+	teleSearch.Font = Enum.Font.Gotham
+	teleSearch.TextSize = 12
+	teleSearch.BorderSizePixel = 0
+	teleSearch.ClearTextOnFocus = false
+	teleSearch.Parent = WorldTab
+	corner(teleSearch, 8)
+	stroke(teleSearch, THEME.stroke, 1)
+	local sp = Instance.new("UIPadding")
+	sp.PaddingLeft = UDim.new(0, 10)
+	sp.PaddingRight = UDim.new(0, 10)
+	sp.Parent = teleSearch
+	regLang(teleSearch, "Tìm đảo hoặc NPC...", "PlaceholderText")
+
+	local teleContainer = Instance.new("Frame")
+	teleContainer.Size = UDim2.new(1, 0, 0, 0)
+	teleContainer.AutomaticSize = Enum.AutomaticSize.Y
+	teleContainer.BackgroundTransparency = 1
+	teleContainer.Parent = WorldTab
+	local teleLayout = Instance.new("UIListLayout")
+	teleLayout.Padding = UDim.new(0, 6)
+	teleLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	teleLayout.Parent = teleContainer
+
+	local function refreshTeleports()
+		for _, c in ipairs(teleContainer:GetChildren()) do
+			if c:IsA("TextButton") then
+				c:Destroy()
+			end
+		end
+		local q = string.lower(teleSearch.Text)
+		local root = myRoot()
+		local items, seen = {}, {}
+		local wo = Workspace:FindFirstChild("_WorldOrigin")
+		local locs = wo and wo:FindFirstChild("Locations")
+		if locs then
+			for _, loc in ipairs(locs:GetChildren()) do
+				if loc:IsA("BasePart") and loc.Name ~= "Sea" and not seen[loc.Name] then
+					seen[loc.Name] = true
+					local d = root and (loc.Position - root.Position).Magnitude or 999999
+					table.insert(items, { name = loc.Name, kind = "Island", cf = loc.CFrame + Vector3.new(0, 15, 0), dist = d })
+				end
+			end
+		end
+		local npcs = Workspace:FindFirstChild("NPCs")
+		if npcs then
+			for _, npc in ipairs(npcs:GetChildren()) do
+				if npc:IsA("Model") and not seen["NPC:" .. npc.Name] then
+					seen["NPC:" .. npc.Name] = true
+					local cf = modelCFrame(npc)
+					if cf then
+						local d = root and (cf.Position - root.Position).Magnitude or 999999
+						table.insert(items, { name = npc.Name, kind = "NPC", cf = cf, dist = d })
+					end
+				end
+			end
+		end
+		table.sort(items, function(a, b) return a.dist < b.dist end)
+		local order = 0
+		for _, item in ipairs(items) do
+			if q == "" or string.find(string.lower(item.name), q, 1, true) then
+				order = order + 1
+				local btn = Instance.new("TextButton")
+				btn.Size = UDim2.new(1, 0, 0, 36)
+				btn.BackgroundColor3 = THEME.card
+				btn.Text = ""
+				btn.BorderSizePixel = 0
+				btn.AutoButtonColor = false
+				btn.LayoutOrder = order
+				btn.Parent = teleContainer
+				corner(btn, 8)
+				stroke(btn, THEME.stroke, 1)
+
+				local nLbl = Instance.new("TextLabel")
+				nLbl.Size = UDim2.new(1, -90, 1, 0)
+				nLbl.Position = UDim2.new(0, 12, 0, 0)
+				nLbl.BackgroundTransparency = 1
+				nLbl.Text = string.format("[%s] %s", item.kind, item.name)
+				nLbl.TextColor3 = THEME.text
+				nLbl.Font = Enum.Font.Gotham
+				nLbl.TextSize = 12
+				nLbl.TextXAlignment = Enum.TextXAlignment.Left
+				nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				nLbl.Parent = btn
+
+				local dLbl = Instance.new("TextLabel")
+				dLbl.Size = UDim2.new(0, 72, 1, 0)
+				dLbl.Position = UDim2.new(1, -80, 0, 0)
+				dLbl.BackgroundTransparency = 1
+				dLbl.Text = string.format("%.0fm", item.dist)
+				dLbl.TextColor3 = THEME.accent
+				dLbl.Font = Enum.Font.GothamBold
+				dLbl.TextSize = 11
+				dLbl.TextXAlignment = Enum.TextXAlignment.Right
+				dLbl.Parent = btn
+
+				btn.MouseButton1Click:Connect(function()
+					teleportTo(item.cf, true)
+					setStatus(L("Dang bay toi ", "Flying to ") .. item.name)
+				end)
+			end
+		end
+	end
+	onTabSelect["World"] = refreshTeleports
+	teleSearch:GetPropertyChangedSignal("Text"):Connect(refreshTeleports)
+
+	-- 4. Visuals Tab
 	UI.header(VisualTab, "ESP & Hiệu năng")
 	UI.toggle(VisualTab, "ESP người chơi", false, function(v) State.espPlayer = v end)
 	UI.toggle(VisualTab, "ESP trái ác quỷ", false, function(v) State.espFruit = v end)
@@ -2204,34 +1982,18 @@ end
 	UI.toggle(VisualTab, "ESP Boss", false, function(v) State.espBoss = v end)
 	UI.button(VisualTab, "Tăng FPS (giảm đồ họa)", fpsBoost)
 
-	-- World / Farm Tab
-	UI.header(FarmTab, "Rương & Trái ác quỷ")
-	UI.toggle(FarmTab, "Tự nhặt rương", false, function(v) State.autoChests = v end)
-	UI.toggle(FarmTab, "Tự nhặt trái rơi", false, function(v) State.autoGrabFruit = v end)
-	UI.toggle(FarmTab, "Tự cất trái vào kho", false, function(v) State.autoStoreFruit = v end)
-	UI.button(FarmTab, "Mua trái ngẫu nhiên (Gacha)", function()
-		invokeCommF("Cousin", "Buy")
-		setStatus(L("Da gui lenh mua trai ngau nhien", "Requested Random Fruit"))
-	end)
-	UI.button(FarmTab, "Mở shop trái ác quỷ", function()
-		invokeCommF("GetFruits")
-		setStatus(L("Da gui lenh mo shop trai", "Requested Fruit Shop"))
-	end)
-
-	-- Misc Tab
+	-- 5. Misc Tab
 	UI.cycle(MiscTab, "Ngôn ngữ / Language", { "Tiếng Việt", "English" }, 1, function(v)
 		local nextLang = (v == "English") and "en" or "vi"
 		setLanguage(nextLang)
 		LangPill.Text = string.upper(nextLang)
 	end)
 	UI.header(MiscTab, "Giftcode x2 EXP")
-	UI.toggle(MiscTab, "Tự động nhập giftcode khi chạy", true, function(v) State.autoRedeem = v end)
+	UI.toggle(MiscTab, "Tự nhập giftcode khi chạy", true, function(v) State.autoRedeem = v end)
 	UI.button(MiscTab, "Nhập toàn bộ giftcode", function()
 		redeemAllCodes()
 		setStatus(L("Dang nhap toan bo giftcode...", "Redeeming all giftcodes..."))
 	end)
-	UI.header(MiscTab, "Dump dữ liệu")
-	UI.button(MiscTab, "Xuất toàn bộ ra 1 file (nexus_dump.txt)", exportDump)
 	UI.header(MiscTab, "Server & Hệ thống")
 	UI.toggle(MiscTab, "Anti-AFK", true, function(v) State.antiAfk = v end)
 	UI.button(MiscTab, "Vào lại server này", function()
@@ -2241,351 +2003,6 @@ end
 		serverHop()
 		setStatus(L("Dang tim server khac...", "Searching public servers..."))
 	end)
-
-	----------------------------------------------------------------------
-	-- Dynamic Inspector Tabs
-	----------------------------------------------------------------------
-
-	local CHAR_FIELDS = {
-		{ "Level", "Level" }, { "Exp", "Exp" }, { "Beli", "Beli" },
-		{ "Fragments", "Fragments" }, { "Valor", "Valor" },
-		{ "Points", "Stat Points" }, { "Race", "Race" },
-		{ "DevilFruit", "Devil Fruit" }, { "SpawnPoint", "SpawnPoint" },
-		{ "FruitCap", "Fruit Cap" }, { "StatRefunds", "Stat Refunds" },
-		{ "RaceRerolls", "Race Rerolls" },
-	}
-	local STAT_NAMES = { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }
-
-	dynamicRefresh["Nhan vat"] = function()
-		local pos = charList.CanvasPosition
-		clearList(charList)
-		local order = 0
-		order = order + 1
-		makeSectionHeader(charList, order, LocalPlayer.Name)
-		for _, field in ipairs(CHAR_FIELDS) do
-			local val = dataValue(LocalPlayer, field[1])
-			if val ~= nil and tostring(val) ~= "" then
-				order = order + 1
-				local path = "game.Players." .. LocalPlayer.Name .. ".Data." .. field[1]
-				makeRow(charList, order, field[2] .. ": " .. tostring(val), path, nil, path)
-			end
-		end
-		order = order + 1
-		makeSectionHeader(charList, order, "Stats")
-		local data = dataOf(LocalPlayer)
-		local stats = data and data:FindFirstChild("Stats")
-		for _, statName in ipairs(STAT_NAMES) do
-			local folder = stats and stats:FindFirstChild(statName)
-			if folder then
-				local lv = folder:FindFirstChild("Level")
-				local exp = folder:FindFirstChild("Exp")
-				order = order + 1
-				local path = "game.Players." .. LocalPlayer.Name .. ".Data.Stats." .. statName
-				makeRow(charList, order,
-					string.format("%s: Lv %s (Exp %s)", statName,
-						lv and tostring(lv.Value) or "?",
-						exp and tostring(exp.Value) or "?"),
-					path, nil, path)
-			end
-		end
-		charList.CanvasPosition = pos
-	end
-
-	dynamicRefresh["Quai vat"] = function(resetScroll)
-		local pos = resetScroll and Vector2.zero or enemyList.CanvasPosition
-		clearList(enemyList)
-		local folder = Workspace:FindFirstChild("Enemies")
-		if not folder then
-			setStatus(L("Khong thay Workspace.Enemies", "Workspace.Enemies not found"))
-			return
-		end
-		local root = myRoot()
-		local rows = {}
-		for _, mob in ipairs(folder:GetChildren()) do
-			local hum = mob:FindFirstChildOfClass("Humanoid")
-			local hrp = mob:FindFirstChild("HumanoidRootPart")
-			if hum and hrp and hum.Health > 0 then
-				local dist = root and (hrp.Position - root.Position).Magnitude or 0
-				table.insert(rows, { mob = mob, hum = hum, hrp = hrp, dist = dist })
-			end
-		end
-		table.sort(rows, function(a, b) return a.dist < b.dist end)
-		local shown = 0
-		for i, r in ipairs(rows) do
-			local p = r.hrp.Position
-			local line1 = "game.Workspace.Enemies." .. r.mob.Name
-			local line2 = string.format("HP %d/%d  |  (%.0f, %.0f, %.0f)  |  %.0fm",
-				math.floor(r.hum.Health), math.floor(r.hum.MaxHealth),
-				p.X, p.Y, p.Z, r.dist)
-			if matchSearch(enemySearch, line1) then
-				shown = shown + 1
-				local hrp = r.hrp
-				makeRow(enemyList, i, line1, line2, r.hum.Health / r.hum.MaxHealth, line1, function()
-					teleportTo(hrp.CFrame, true)
-					setStatus(L("Dang bay toi ", "Flying to ") .. r.mob.Name)
-				end)
-			end
-		end
-		enemyList.CanvasPosition = pos
-		setStatus(string.format(L("Quai song: %d (hien %d)", "Alive enemies: %d (shown %d)"), #rows, shown))
-	end
-
-	dynamicRefresh["Nguoi choi"] = function(resetScroll)
-		local pos = resetScroll and Vector2.zero or playerList.CanvasPosition
-		clearList(playerList)
-		local root = myRoot()
-		local rows = {}
-		for _, player in ipairs(Players:GetPlayers()) do
-			local char = player.Character
-			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			local dist = (root and hrp) and (hrp.Position - root.Position).Magnitude or 999999
-			table.insert(rows, { player = player, hrp = hrp, dist = dist })
-		end
-		table.sort(rows, function(a, b) return a.dist < b.dist end)
-		for i, r in ipairs(rows) do
-			local p = r.player
-			local fruit = dataValue(p, "DevilFruit")
-			local line1 = p.Name .. (p == LocalPlayer and " (you)" or "")
-			local line2 = string.format("Lv %s | Beli %s | %s | %s | %.0fm",
-				tostring(dataValue(p, "Level") or "?"),
-				tostring(dataValue(p, "Beli") or "?"),
-				(fruit and tostring(fruit) ~= "") and tostring(fruit) or "No Fruit",
-				tostring(dataValue(p, "Race") or "?"), r.dist)
-			if matchSearch(playerSearch, line1) then
-				local hrp = r.hrp
-				makeRow(playerList, i, line1, line2, nil, "game.Players." .. p.Name, function()
-					if hrp then
-						teleportTo(hrp.CFrame, true)
-						setStatus(L("Dang bay toi ", "Flying to ") .. p.Name)
-					else
-						setStatus(p.Name .. L(" chua co nhan vat", " has no character"))
-					end
-				end)
-			end
-		end
-		playerList.CanvasPosition = pos
-		setStatus(string.format(L("Nguoi choi: %d", "Players: %d"), #rows))
-	end
-
-	dynamicRefresh["Teleport"] = function(resetScroll)
-		local pos = resetScroll and Vector2.zero or teleList.CanvasPosition
-		clearList(teleList)
-		local root = myRoot()
-		local order = 0
-
-		local worldOrigin = Workspace:FindFirstChild("_WorldOrigin")
-		local locations = worldOrigin and worldOrigin:FindFirstChild("Locations")
-		if locations then
-			order = order + 1
-			makeSectionHeader(teleList, order, "Locations")
-			local locs, seenLoc = {}, {}
-			for _, loc in ipairs(locations:GetChildren()) do
-				if loc:IsA("BasePart") and loc.Name ~= "Sea" and not seenLoc[loc.Name] then
-					seenLoc[loc.Name] = true
-					local dist = root and (loc.Position - root.Position).Magnitude or 999999
-					table.insert(locs, { loc = loc, dist = dist })
-				end
-			end
-			table.sort(locs, function(a, b) return a.dist < b.dist end)
-			for _, item in ipairs(locs) do
-				if matchSearch(teleSearch, item.loc.Name) then
-					order = order + 1
-					local loc = item.loc
-					local path = "game.Workspace._WorldOrigin.Locations." .. loc.Name
-					makeRow(teleList, order, loc.Name,
-						string.format("%s | %.0fm", path, item.dist),
-						nil, path, function()
-							teleportTo(loc.CFrame + Vector3.new(0, 15, 0), true)
-							setStatus(L("Dang bay toi ", "Flying to ") .. loc.Name)
-						end)
-				end
-			end
-		end
-
-		local function addSection(titleText, folder)
-			if not folder then
-				return
-			end
-			order = order + 1
-			makeSectionHeader(teleList, order, titleText)
-			local items = {}
-			for _, obj in ipairs(folder:GetChildren()) do
-				if obj:IsA("Model") then
-					local cf = modelCFrame(obj)
-					local dist = (root and cf) and (cf.Position - root.Position).Magnitude or 999999
-					table.insert(items, { obj = obj, cf = cf, dist = dist })
-				end
-			end
-			table.sort(items, function(a, b) return a.dist < b.dist end)
-			for _, item in ipairs(items) do
-				local obj = item.obj
-				if matchSearch(teleSearch, obj.Name) then
-					order = order + 1
-					local path = "game." .. obj:GetFullName()
-					makeRow(teleList, order, obj.Name,
-						string.format("%s | %.0fm", path, item.dist),
-						nil, path, function()
-							local now = modelCFrame(obj) or item.cf
-							if now then
-								teleportTo(now, true)
-								setStatus(L("Dang bay toi ", "Flying to ") .. obj.Name)
-							else
-								setStatus(L("Khong tim thay vi tri ", "Location not found for ") .. obj.Name)
-							end
-						end)
-				end
-			end
-		end
-
-		addSection("NPCs", Workspace:FindFirstChild("NPCs"))
-		addSection("Map", Workspace:FindFirstChild("Map"))
-		teleList.CanvasPosition = pos
-		setStatus(L("Bam de bay toi", "Click a destination to fly"))
-	end
-
-	local remoteCache = nil
-	dynamicRefresh["Remotes"] = function(resetScroll)
-		local pos = resetScroll and Vector2.zero or remoteList.CanvasPosition
-		clearList(remoteList)
-		if not remoteCache then
-			setStatus(L("Dang quet remotes...", "Scanning remotes..."))
-			remoteCache = {}
-			for _, obj in ipairs(game:GetDescendants()) do
-				if obj:IsA("RemoteFunction") or obj:IsA("RemoteEvent")
-					or obj:IsA("BindableFunction") or obj:IsA("BindableEvent") then
-					table.insert(remoteCache, obj)
-				end
-			end
-			table.sort(remoteCache, function(a, b) return a:GetFullName() < b:GetFullName() end)
-		end
-		local shown = 0
-		for i, obj in ipairs(remoteCache) do
-			if shown >= MAX_ROWS then
-				break
-			end
-			local path = "game." .. obj:GetFullName()
-			local desc = REMOTE_DESC[obj.Name]
-			local line2 = desc and (obj.ClassName .. " - " .. desc) or obj.ClassName
-			if matchSearch(remoteSearch, path .. " " .. line2) then
-				shown = shown + 1
-				makeRow(remoteList, i, path, line2, nil, path)
-			end
-		end
-		remoteList.CanvasPosition = pos
-		setStatus(string.format(L("Tong %d remote (hien %d)", "Total %d remotes (shown %d)"), #remoteCache, shown))
-	end
-
-	local expanded = {}
-	local function makeTreeRow(order, obj, depth)
-		local children = obj:GetChildren()
-		local hasChildren = #children > 0
-		local isOpen = expanded[obj] == true
-		local path = "game." .. obj:GetFullName()
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, 0, 0, 32)
-		row.BackgroundColor3 = THEME.card
-		row.BorderSizePixel = 0
-		row.LayoutOrder = order
-		row.Parent = explorerList
-		corner(row, 6)
-		local indent = 8 + depth * 16
-		local mainBtn = Instance.new("TextButton")
-		mainBtn.Size = UDim2.new(1, -64, 1, 0)
-		mainBtn.BackgroundTransparency = 1
-		mainBtn.Text = ""
-		mainBtn.AutoButtonColor = false
-		mainBtn.Parent = row
-		local arrow = Instance.new("TextLabel")
-		arrow.Size = UDim2.new(0, 18, 1, 0)
-		arrow.Position = UDim2.new(0, indent, 0, 0)
-		arrow.BackgroundTransparency = 1
-		arrow.Text = hasChildren and (isOpen and "▾" or "▸") or "•"
-		arrow.TextColor3 = THEME.accent
-		arrow.Font = Enum.Font.GothamBold
-		arrow.TextSize = 12
-		arrow.Parent = mainBtn
-		local name = Instance.new("TextLabel")
-		name.Size = UDim2.new(1, -indent - 24, 1, 0)
-		name.Position = UDim2.new(0, indent + 20, 0, 0)
-		name.BackgroundTransparency = 1
-		name.Text = string.format("%s  [%s]%s", obj.Name, obj.ClassName,
-			hasChildren and ("  (" .. #children .. ")") or "")
-		name.TextColor3 = THEME.text
-		name.Font = Enum.Font.Gotham
-		name.TextSize = 12
-		name.TextXAlignment = Enum.TextXAlignment.Left
-		name.TextTruncate = Enum.TextTruncate.AtEnd
-		name.Parent = mainBtn
-		local copyBtn = Instance.new("TextButton")
-		copyBtn.Size = UDim2.new(0, 52, 0, 22)
-		copyBtn.Position = UDim2.new(1, -58, 0.5, -11)
-		copyBtn.BackgroundColor3 = THEME.bg
-		copyBtn.Text = "Copy"
-		copyBtn.TextColor3 = THEME.accent
-		copyBtn.Font = Enum.Font.GothamBold
-		copyBtn.TextSize = 11
-		copyBtn.BorderSizePixel = 0
-		copyBtn.Parent = row
-		corner(copyBtn, 5)
-		copyBtn.MouseButton1Click:Connect(function()
-			copyText(path)
-		end)
-		mainBtn.MouseButton1Click:Connect(function()
-			if hasChildren then
-				expanded[obj] = not isOpen
-				dynamicRefresh["Explorer"]()
-			else
-				copyText(path)
-			end
-		end)
-	end
-
-	dynamicRefresh["Explorer"] = function(resetScroll)
-		local pos = resetScroll and Vector2.zero or explorerList.CanvasPosition
-		clearList(explorerList)
-		local q = string.lower(explorerSearch.Text)
-		if q ~= "" then
-			local shown = 0
-			for _, obj in ipairs(game:GetDescendants()) do
-				if shown >= 300 then
-					break
-				end
-				local path = "game." .. obj:GetFullName()
-				if string.find(string.lower(path), q, 1, true) then
-					shown = shown + 1
-					makeRow(explorerList, shown, path, obj.ClassName, nil, path)
-				end
-			end
-			explorerList.CanvasPosition = pos
-			setStatus(string.format(L("Tim thay %d ket qua", "Found %d results"), shown))
-			return
-		end
-		local count = 0
-		local function walk(obj, depth)
-			if count >= MAX_ROWS then
-				return
-			end
-			count = count + 1
-			makeTreeRow(count, obj, depth)
-			if expanded[obj] then
-				local children = obj:GetChildren()
-				table.sort(children, function(a, b) return a.Name < b.Name end)
-				for _, child in ipairs(children) do
-					walk(child, depth + 1)
-					if count >= MAX_ROWS then
-						return
-					end
-				end
-			end
-		end
-		for _, root in ipairs(roots) do
-			walk(root, 0)
-		end
-		explorerList.CanvasPosition = pos
-		setStatus(count >= MAX_ROWS
-			and ("Showing first " .. MAX_ROWS .. " rows - use search")
-			or L("Bam muc de mo/dong, Copy de sao chep", "Click to expand, Copy for path"))
-	end
 
 	----------------------------------------------------------------------
 	-- Floating Toggle Button + Keybind
@@ -2608,8 +2025,8 @@ end
 
 	local function togglePanel()
 		MainFrame.Visible = not MainFrame.Visible
-		if MainFrame.Visible and dynamicRefresh[currentTabName] then
-			dynamicRefresh[currentTabName]()
+		if MainFrame.Visible and onTabSelect[currentTabName] then
+			onTabSelect[currentTabName]()
 		end
 	end
 
@@ -2655,11 +2072,11 @@ end
 	end)
 
 	----------------------------------------------------------------------
-	-- Main Runtime Loops
+	-- Runtime Loops
 	----------------------------------------------------------------------
 
-	selectTab("Combat")
-	setStatus(L("San sang - bat Auto Farm o tab Combat", "Ready - enable Auto Farm in Combat"))
+	selectTab("Farm")
+	setStatus(L("San sang - bat Auto Farm o tab Farm", "Ready - enable Auto Farm in Farm tab"))
 
 	task.spawn(function()
 		while gui.Parent do
@@ -2676,21 +2093,14 @@ end
 	task.spawn(function()
 		while gui.Parent do
 			task.wait(1.0)
-			if MainFrame.Visible and currentTabName then
-				if currentTabName == "Combat" then
-					local level = dataValue(LocalPlayer, "Level") or 1
-					local q = questForLevel(level)
-					farmInfo1.Text = string.format("Lv %s  |  Quest: %s (%s)",
-						tostring(level), q[2], tostring(q[4]))
-					farmInfo2.Text = string.format("Target: %s  |  Island: %s  |  In-Game: %s",
-						q[3], q[5], questInGameText())
-					farmInfo3.Text = "Status: " .. State.farmStatus
-				elseif dynamicRefresh[currentTabName]
-					and currentTabName ~= "Explorer"
-					and currentTabName ~= "Remotes"
-					and currentTabName ~= "Teleport" then
-					dynamicRefresh[currentTabName]()
-				end
+			if MainFrame.Visible and currentTabName == "Farm" then
+				local level = dataValue(LocalPlayer, "Level") or 1
+				local q = questForLevel(level)
+				farmInfo1.Text = string.format("Lv %s  |  Quest: %s (%s)",
+					tostring(level), q[2], tostring(q[4]))
+				farmInfo2.Text = string.format("Target: %s  |  Island: %s  |  In-Game: %s",
+					q[3], q[5], questInGameText())
+				farmInfo3.Text = "Status: " .. State.farmStatus
 			end
 		end
 	end)
@@ -2702,5 +2112,5 @@ end
 		end
 	end)
 
-	print("[Nexus Hub v25] Loaded. Click N or press RightShift to toggle.")
+	print("[Nexus Hub v26] Loaded. Click N or press RightShift to toggle.")
 end)()

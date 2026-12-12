@@ -1,4 +1,4 @@
--- Nexus Hub v27 - Blox Fruits (Sea 1)
+-- Nexus Hub v28 - Blox Fruits (Sea 1)
 -- Clean Banana-style tab layout: Farm | Player | Teleport & Fruit | Visuals | Misc
 -- Press icon N or RightShift to toggle panel.
 
@@ -1125,7 +1125,7 @@ end)
 -- UI System (Banana-style Clean Functional Tabs)
 ----------------------------------------------------------------------
 
-(function()
+local okUI, errUI = xpcall(function()
 	local GUI_NAME = "NexusBloxPanel"
 
 	local THEME = {
@@ -1198,7 +1198,9 @@ end)
 	end
 
 	local function tween(obj, dur, props)
-		TweenService:Create(obj, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+		pcall(function()
+			TweenService:Create(obj, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+		end)
 	end
 
 	local MainFrame = Instance.new("Frame")
@@ -1428,7 +1430,7 @@ end)
 	VerLabel.Size = UDim2.new(0, 34, 1, 0)
 	VerLabel.Position = UDim2.new(1, -34, 0, 0)
 	VerLabel.BackgroundTransparency = 1
-	VerLabel.Text = "v26"
+	VerLabel.Text = "v28"
 	VerLabel.TextColor3 = THEME.muted
 	VerLabel.Font = Enum.Font.GothamBold
 	VerLabel.TextSize = 11
@@ -2131,5 +2133,21 @@ end)
 		end
 	end)
 
-	print("[Nexus Hub v27] Loaded. Click N or press RightShift to toggle.")
-end)()
+	print("[Nexus Hub v28] Loaded. Click N or press RightShift to toggle.")
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = "Nexus Hub v28",
+			Text = "Loaded! Click N or RightShift",
+			Duration = 5,
+		})
+	end)
+end, function(err)
+	warn("[Nexus Hub v28 ERROR] " .. tostring(err))
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = "Nexus Hub v28 Error",
+			Text = tostring(err),
+			Duration = 12,
+		})
+	end)
+end)

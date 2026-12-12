@@ -1,4 +1,4 @@
--- Nexus Hub v28 - Blox Fruits (Sea 1)
+-- Nexus Hub v29 - Blox Fruits (Sea 1)
 -- Clean Banana-style tab layout: Farm | Player | Teleport & Fruit | Visuals | Misc
 -- Press icon N or RightShift to toggle panel.
 
@@ -558,7 +558,7 @@ local function findMob(name)
 	local root = myRoot()
 	local best, bestDist = nil, math.huge
 	for _, mob in ipairs(folder:GetChildren()) do
-		if mob.Name == name then
+		if mob.Name == name or string.sub(mob.Name, 1, #name + 1) == (name .. " ") then
 			local hum = mob:FindFirstChildOfClass("Humanoid")
 			local hrp = mob:FindFirstChild("HumanoidRootPart")
 			if hum and hrp and hum.Health > 0 then
@@ -566,6 +566,26 @@ local function findMob(name)
 				if d < bestDist then
 					best, bestDist = mob, d
 				end
+			end
+		end
+	end
+	return best
+end
+
+local function findEnemySpawn(mobName)
+	local wo = Workspace:FindFirstChild("_WorldOrigin")
+	local spawns = wo and wo:FindFirstChild("EnemySpawns")
+	if not spawns then
+		return nil
+	end
+	local root = myRoot()
+	local best, bestDist = nil, math.huge
+	for _, sp in ipairs(spawns:GetChildren()) do
+		if sp:IsA("BasePart") and (sp.Name == mobName or string.sub(sp.Name, 1, #mobName + 1) == (mobName .. " ")
+			or string.find(sp.Name, mobName, 1, true)) then
+			local d = root and (sp.Position - root.Position).Magnitude or 0
+			if d < bestDist then
+				best, bestDist = sp, d
 			end
 		end
 	end
@@ -722,29 +742,40 @@ local function farmStep()
 	end
 
 	State.currentTarget = nil
-	local npcFolder = Workspace:FindFirstChild("NPCs")
-	if npcFolder then
-		local npcName = QUEST_NPC[questName]
-		local npc = npcName and npcFolder:FindFirstChild(npcName)
-		if npc then
-			local cf = modelCFrame(npc)
-			if cf then
-				npcPos = cf.Position
+	-- If quest is not active yet, fly to NPC and accept it first
+	if State.autoQuest and not questActive() then
+		local npcFolder = Workspace:FindFirstChild("NPCs")
+		if npcFolder then
+			local npcName = QUEST_NPC[questName]
+			local npc = npcName and npcFolder:FindFirstChild(npcName)
+			if npc then
+				local cf = modelCFrame(npc)
+				if cf then
+					npcPos = cf.Position
+				end
 			end
+		end
+		if npcPos and (hrp.Position - npcPos).Magnitude > 15 then
+			State.farmStatus = L("Bay toi NPC ", "Flying to NPC ") .. questName
+			teleportTo(CFrame.new(npcPos + Vector3.new(0, 10, 0)))
+			task.wait(0.4)
+			return
+		end
+		if os.clock() - State.lastQuestTry > 3 then
+			State.lastQuestTry = os.clock()
+			State.farmStatus = L("Nhan nhiem vu ", "Accepting quest ") .. questName
+			invokeCommF("StartQuest", questName, part)
+			questCacheTime = 0
+			task.wait(0.4)
+			return
 		end
 	end
 
-	if npcPos and (hrp.Position - npcPos).Magnitude > 15 then
-		State.farmStatus = L("Bay toi NPC ", "Flying to NPC ") .. questName
-		teleportTo(CFrame.new(npcPos + Vector3.new(0, 10, 0)))
-		task.wait(0.5)
-		return
-	end
-
-	if State.autoQuest and not questActive() and os.clock() - State.lastQuestTry > 4 then
-		State.lastQuestTry = os.clock()
-		State.farmStatus = L("Nhan nhiem vu ", "Accepting quest ") .. questName
-		invokeCommF("StartQuest", questName, part)
+	-- Quest is active (or autoQuest off) and no mob in range: fly to enemy spawn area!
+	local sp = findEnemySpawn(mobName)
+	if sp and (hrp.Position - sp.Position).Magnitude > 25 then
+		State.farmStatus = L("Bay toi bai quai ", "Flying to ") .. mobName
+		teleportTo(sp.CFrame + Vector3.new(0, 15, 0))
 		task.wait(0.4)
 		return
 	end
@@ -859,23 +890,48 @@ RunService.Stepped:Connect(function()
 			end
 		end
 	end
+end)
+
+RunService.Heartbeat:Connect(function(dt)
 	local hum = myHumanoid()
-	if hum then
-		if State.walkSpeedOn then
-			hum.WalkSpeed = State.walkSpeedVal
+	local hrp = myRoot()
+	if not hum or not hrp then
+		return
+	end
+	if State.walkSpeedOn then
+		hum.WalkSpeed = State.walkSpeedVal
+		-- Fallback CFrame speed boost if game script resets WalkSpeed
+		if hum.MoveDirection.Magnitude > 0 and not State.autoFarm and not State.isTweening and not State.flyOn then
+			local extra = math.max(0, State.walkSpeedVal - 20)
+			if extra > 0 then
+				hrp.CFrame = hrp.CFrame + (hum.MoveDirection * extra * dt)
+			end
 		end
-		if State.jumpPowerOn then
-			hum.UseJumpPower = true
-			hum.JumpPower = State.jumpPowerVal
-		end
+	end
+	if State.jumpPowerOn then
+		hum.UseJumpPower = true
+		hum.JumpPower = State.jumpPowerVal
 	end
 end)
 
 UserInputService.JumpRequest:Connect(function()
+	local hum = myHumanoid()
+	local hrp = myRoot()
+	if not hum then
+		return
+	end
 	if State.infJump then
-		local hum = myHumanoid()
-		if hum then
-			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+	if State.jumpPowerOn and hrp then
+		local st = hum:GetState()
+		if State.infJump or st ~= Enum.HumanoidStateType.Freefall then
+			task.defer(function()
+				if hrp and hrp.Parent then
+					local v = hrp.AssemblyLinearVelocity
+					hrp.AssemblyLinearVelocity = Vector3.new(v.X, State.jumpPowerVal, v.Z)
+				end
+			end)
 		end
 	end
 end)
@@ -1274,7 +1330,7 @@ local okUI, errUI = xpcall(function()
 	SubBadge.Size = UDim2.new(0, 104, 0, 20)
 	SubBadge.Position = UDim2.new(0, 134, 0.5, -10)
 	SubBadge.BackgroundColor3 = Color3.fromRGB(32, 34, 48)
-	SubBadge.Text = "Blox Fruits • S1"
+	SubBadge.Text = "Blox Fruits | S1"
 	SubBadge.TextColor3 = THEME.accent
 	SubBadge.Font = Enum.Font.GothamSemibold
 	SubBadge.TextSize = 11
@@ -1304,7 +1360,7 @@ local okUI, errUI = xpcall(function()
 	MinBtn.Size = UDim2.new(0, 26, 0, 26)
 	MinBtn.Position = UDim2.new(1, -66, 0.5, -13)
 	MinBtn.BackgroundColor3 = THEME.card
-	MinBtn.Text = "—"
+	MinBtn.Text = "-"
 	MinBtn.TextColor3 = THEME.text
 	MinBtn.Font = Enum.Font.GothamBold
 	MinBtn.TextSize = 13
@@ -1316,7 +1372,7 @@ local okUI, errUI = xpcall(function()
 	CloseBtn.Size = UDim2.new(0, 26, 0, 26)
 	CloseBtn.Position = UDim2.new(1, -34, 0.5, -13)
 	CloseBtn.BackgroundColor3 = Color3.fromRGB(160, 45, 55)
-	CloseBtn.Text = "✕"
+	CloseBtn.Text = "X"
 	CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	CloseBtn.Font = Enum.Font.GothamBold
 	CloseBtn.TextSize = 12
@@ -1341,7 +1397,7 @@ local okUI, errUI = xpcall(function()
 		else
 			tween(MainFrame, 0.16, { Size = UDim2.new(0, MainFrame.Size.X.Offset, 0, fullHeight) })
 		end
-		MinBtn.Text = minimized and "+" or "—"
+		MinBtn.Text = minimized and "+" or "-"
 	end)
 
 	local dragging, dragStart, frameStart = false, nil, nil
@@ -1430,7 +1486,7 @@ local okUI, errUI = xpcall(function()
 	VerLabel.Size = UDim2.new(0, 34, 1, 0)
 	VerLabel.Position = UDim2.new(1, -34, 0, 0)
 	VerLabel.BackgroundTransparency = 1
-	VerLabel.Text = "v28"
+	VerLabel.Text = "v29"
 	VerLabel.TextColor3 = THEME.muted
 	VerLabel.Font = Enum.Font.GothamBold
 	VerLabel.TextSize = 11
@@ -1721,7 +1777,7 @@ local okUI, errUI = xpcall(function()
 		pill.Size = UDim2.new(0, 116, 0, 24)
 		pill.Position = UDim2.new(1, -126, 0.5, -12)
 		pill.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
-		pill.Text = options[idx] .. " ▸"
+		pill.Text = options[idx] .. " >"
 		pill.TextColor3 = THEME.accent
 		pill.Font = Enum.Font.GothamSemibold
 		pill.TextSize = 11
@@ -1731,7 +1787,7 @@ local okUI, errUI = xpcall(function()
 
 		row.MouseButton1Click:Connect(function()
 			idx = (idx % #options) + 1
-			pill.Text = options[idx] .. " ▸"
+			pill.Text = options[idx] .. " >"
 			callback(options[idx])
 		end)
 	end
@@ -2133,19 +2189,19 @@ local okUI, errUI = xpcall(function()
 		end
 	end)
 
-	print("[Nexus Hub v28] Loaded. Click N or press RightShift to toggle.")
+	print("[Nexus Hub v29] Loaded. Click N or press RightShift to toggle.")
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = "Nexus Hub v28",
+			Title = "Nexus Hub v29",
 			Text = "Loaded! Click N or RightShift",
 			Duration = 5,
 		})
 	end)
 end, function(err)
-	warn("[Nexus Hub v28 ERROR] " .. tostring(err))
+	warn("[Nexus Hub v29 ERROR] " .. tostring(err))
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = "Nexus Hub v28 Error",
+			Title = "Nexus Hub v29 Error",
 			Text = tostring(err),
 			Duration = 12,
 		})

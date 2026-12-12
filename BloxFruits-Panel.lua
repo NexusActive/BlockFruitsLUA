@@ -13,7 +13,7 @@ local HttpService = game:GetService("HttpService")
 local VirtualUser = game:GetService("VirtualUser")
 local Lighting = game:GetService("Lighting")
 
-local LocalPlayer = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 -- Centralized state
 local State = {
@@ -2018,7 +2018,8 @@ end)
 	iconBtn.Font = Enum.Font.GothamBold
 	iconBtn.TextSize = 22
 	iconBtn.BorderSizePixel = 0
-	iconBtn.AutoButtonColor = false
+	iconBtn.AutoButtonColor = true
+	iconBtn.ZIndex = 100
 	iconBtn.Parent = gui
 	corner(iconBtn, 14)
 	stroke(iconBtn, THEME.accent, 1.5)
@@ -2031,6 +2032,22 @@ end)
 	end
 
 	local iconDrag, iconStart, iconPosStart, iconMoved = false, nil, nil, false
+	local lastToggleTime = 0
+	local function safeToggle()
+		local now = os.clock()
+		if now - lastToggleTime < 0.2 then
+			return
+		end
+		lastToggleTime = now
+		togglePanel()
+	end
+
+	iconBtn.Activated:Connect(function()
+		if not iconMoved then
+			safeToggle()
+		end
+	end)
+
 	iconBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch then
@@ -2044,7 +2061,7 @@ end)
 		if iconDrag and (input.UserInputType == Enum.UserInputType.MouseMovement
 			or input.UserInputType == Enum.UserInputType.Touch) then
 			local d = input.Position - iconStart
-			if d.Magnitude > 8 then
+			if d.Magnitude > 20 then
 				iconMoved = true
 			end
 			if iconMoved then
@@ -2058,10 +2075,14 @@ end)
 	UserInputService.InputEnded:Connect(function(input)
 		if iconDrag and (input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch) then
+			local wasMoved = iconMoved
 			iconDrag = false
-			if not iconMoved then
-				togglePanel()
+			if not wasMoved then
+				safeToggle()
 			end
+			task.delay(0.15, function()
+				iconMoved = false
+			end)
 		end
 	end)
 
